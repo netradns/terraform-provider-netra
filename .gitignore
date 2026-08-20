@@ -1,0 +1,18 @@
+# Build output
+terraform-provider-netra
+terraform-provider-netra.exe
+dist/
+
+# Go
+vendor/
+
+# OS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Release tooling
+release.ps1
