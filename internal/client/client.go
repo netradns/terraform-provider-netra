@@ -69,6 +69,15 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (*h
 		if apiErr.Error != "" {
 			return resp, fmt.Errorf("API error %d: %s", resp.StatusCode, apiErr.Error)
 		}
+		// Not a Netra JSON error (for example a proxy error page): keep a short
+		// excerpt of the body so the diagnostic is not just a status code.
+		snippet := strings.TrimSpace(string(respBody))
+		if len(snippet) > 200 {
+			snippet = snippet[:200] + "..."
+		}
+		if snippet != "" {
+			return resp, fmt.Errorf("API error %d: %s", resp.StatusCode, snippet)
+		}
 		return resp, fmt.Errorf("API error %d", resp.StatusCode)
 	}
 
@@ -126,6 +135,10 @@ func (c *Client) ApplyDNS(ctx context.Context, req ApplyRequest) (*ApplyResponse
 	var resp ApplyResponse
 	if _, err := c.do(ctx, http.MethodPost, "/api/dns/apply", req, &resp); err != nil {
 		return nil, err
+	}
+	// A 2xx response that still reports a failure must not be treated as success.
+	if !resp.OK && resp.Error != "" {
+		return nil, fmt.Errorf("apply failed: %s", resp.Error)
 	}
 	return &resp, nil
 }
