@@ -5,7 +5,7 @@ Manage DNS records in [Netra](https://netradns.com) using Terraform. Changes are
 ## Requirements
 
 - Terraform >= 1.5
-- Go >= 1.22 (to build from source)
+- Go >= 1.26 (to build from source; the exact version is set by the `go` directive in `go.mod`)
 - A Netra instance with at least one DNS provider configured
 - An admin API token (Settings → API Tokens)
 
@@ -340,6 +340,10 @@ dns:
 | `401 Unauthorized` | Token expired, revoked, or invalid | Create a new admin token in Settings → API Tokens |
 | `Connection refused` | Netra instance unreachable | Check NETRA_URL and network connectivity |
 | `DNS apply failed` | The DNS provider rejected the change | Check Netra UI for the error detail on the request |
+| Windows DNS password rejected | The Windows DNS server rejected the password stored in Netra (Netra releases with Windows DNS credential protection return this message) | Update the stored Windows DNS password in Netra, then re-run `terraform apply` |
+| `Something went wrong (reference <id>)` | Unexpected error inside Netra | Look up the reference ID in the Netra server logs |
+
+The provider shows Netra's own error message and the HTTP status in the Terraform diagnostic, for example `API error 400: <message from Netra>`.
 
 ### Timeouts
 
@@ -363,7 +367,6 @@ Filter the audit log by `source = terraform` or by the token name to see all IaC
 ## Building from Source
 
 ```bash
-cd terraform-provider
 go build -o terraform-provider-netra .
 ```
 
@@ -381,17 +384,28 @@ provider_installation {
 ### Running Tests
 
 ```bash
-cd terraform-provider
 go test ./... -v
 ```
 
+### Continuous Integration
+
+Every pull request and every push to `main` runs `go mod verify`, `go vet ./...`, `go build ./...` and `go test ./...` with `GOFLAGS=-mod=readonly` (`.github/workflows/ci.yml`). Dependabot opens weekly update pull requests for Go modules and GitHub Actions. All GitHub Actions are pinned to full commit SHAs.
+
+### Generating go.sum (one-time setup)
+
+The repository does not yet contain a `go.sum` file, so CI fails until one is committed. The maintainer does this once:
+
+1. In GitHub, open Actions > **Update go.sum** > Run workflow. (The repository setting "Allow GitHub Actions to create and approve pull requests" must be enabled.)
+2. Review and merge the pull request it opens. It contains only `go.mod` and `go.sum`.
+3. From then on CI enforces the lockfile (`-mod=readonly`), and releases use exactly the committed dependencies.
+
 ### Releasing
 
-Tag a release and build for all platforms:
+Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. The workflow checks out the tagged commit, runs `go mod verify` and `go test ./...`, then runs GoReleaser, which builds all platforms and signs the checksums with the maintainer's GPG key. The workflow does not modify the repository or move the tag.
 
 ```bash
-git tag v1.0.0
-goreleaser release --clean
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 ---

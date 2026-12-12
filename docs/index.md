@@ -11,8 +11,14 @@ The Netra provider manages DNS records through a [Netra](https://netradns.com) i
 
 ## Requirements
 
+- Terraform >= 1.5
 - A running Netra instance with at least one DNS provider configured
 - An admin API token (create one in Settings → API Tokens)
+- Go >= 1.26 only if you build the provider from source. Release binaries need no Go installation.
+
+## Error Messages
+
+When Netra rejects a request, the Terraform error includes Netra's own message and the HTTP status, for example `API error 400: <message from Netra>`. This includes the message returned when a Windows DNS server rejects the password stored in Netra: update the password in Netra and run `terraform apply` again.
 
 ## Example Usage
 
