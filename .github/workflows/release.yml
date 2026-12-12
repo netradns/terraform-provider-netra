@@ -22,6 +22,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Releases are built from exactly the tagged commit, so go.sum must be
+      # in it. (CI generates and commits go.sum on main if it is ever missing;
+      # tag a commit that includes it.)
+      - name: Check go.sum is committed
+        run: |
+          if [ ! -f go.sum ]; then
+            echo "::error::go.sum is not in the tagged commit. Push to main first (CI generates and commits go.sum), pull, then tag again."
+            exit 1
+          fi
+
       - name: Verify modules
         run: go mod verify
         env:

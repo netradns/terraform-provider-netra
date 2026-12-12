@@ -391,13 +391,9 @@ go test ./... -v
 
 Every pull request and every push to `main` runs `go mod verify`, `go vet ./...`, `go build ./...` and `go test ./...` with `GOFLAGS=-mod=readonly` (`.github/workflows/ci.yml`). Dependabot opens weekly update pull requests for Go modules and GitHub Actions. All GitHub Actions are pinned to full commit SHAs.
 
-### Generating go.sum (one-time setup)
+### go.sum
 
-The repository does not yet contain a `go.sum` file, so CI fails until one is committed. The maintainer does this once:
-
-1. In GitHub, open Actions > **Update go.sum** > Run workflow. (The repository setting "Allow GitHub Actions to create and approve pull requests" must be enabled.)
-2. Review and merge the pull request it opens. It contains only `go.mod` and `go.sum`.
-3. From then on CI enforces the lockfile (`-mod=readonly`), and releases use exactly the committed dependencies.
+CI (`.github/workflows/ci.yml`) enforces `go.sum` on every pull request and push (`GOFLAGS=-mod=readonly`, `go mod verify`). If `go.sum` is ever missing, the CI run on `main` generates it with `go mod tidy` (every module is verified against the Go checksum database, sum.golang.org), runs vet, build and tests with it, and commits it back to `main`. Nothing has to be done by hand. Releases require `go.sum` in the tagged commit, so `release.ps1` pulls `main` before tagging.
 
 ### Releasing
 
