@@ -91,6 +91,20 @@ func (r *dnsRecordResource) Configure(_ context.Context, req resource.ConfigureR
 	r.client = c
 }
 
+// heldDetail explains a change Netra holds for its maintenance window.
+func heldDetail(result *client.ApplyResponse) string {
+	return fmt.Sprintf("Netra approved request %d and holds it until the maintenance window opens; it is applied then. %s", result.ID, result.Error)
+}
+
+// priorityOf returns the priority attribute, or nil when it is not set.
+func priorityOf(v types.Int64) *int64 {
+	if v.IsNull() || v.IsUnknown() {
+		return nil
+	}
+	p := v.ValueInt64()
+	return &p
+}
+
 func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan dnsRecordModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -120,6 +134,9 @@ func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateReque
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to create DNS record", err.Error())
 		return
+	}
+	if result.Held {
+		resp.Diagnostics.AddWarning("DNS record held for the maintenance window", heldDetail(result))
 	}
 
 	plan.ID  = types.StringValue(strconv.Itoa(result.ID))
@@ -153,24 +170,34 @@ func (r *dnsRecordResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	// Find the matching record by name + type + value
+	// Find the matching record by name + type + value, allowing for the
+	// way DNS servers list values (match.go).
 	recordName := state.Name.ValueString()
 	recordType := strings.ToUpper(state.Type.ValueString())
 	recordValue := state.Value.ValueString()
 
 	var found *client.ZoneRecord
 	for i := range records {
-		if strings.EqualFold(records[i].RecordName, recordName) &&
-			strings.EqualFold(records[i].RecordType, recordType) &&
-			records[i].Value == recordValue {
+		if recordMatches(records[i].RecordName, records[i].RecordType, records[i].Value, recordName, recordType, recordValue, priorityOf(state.Priority)) {
 			found = &records[i]
 			break
 		}
 	}
 
 	if found == nil {
-		// Record no longer exists in live DNS — remove from state so Terraform recreates it
-		resp.State.RemoveResource(ctx)
+		// Not in Netra's zone snapshot. The snapshot is refreshed by zone
+		// sync, so a record created a moment ago, or a change held for a
+		// maintenance window, is not in it yet. Removing the resource here
+		// made the next apply create the record a second time, so the state
+		// is kept; a record deleted outside Terraform is recreated with
+		// terraform apply -replace.
+		if len(records) > 0 {
+			resp.Diagnostics.AddWarning(
+				"DNS record not in Netra's zone snapshot",
+				fmt.Sprintf("No %s record %q with value %q is in Netra's last snapshot of zone %q. It may not be synced yet. Terraform keeps it in state; if it was deleted outside Terraform, recreate it with terraform apply -replace=<resource address>.", recordType, recordName, recordValue, state.Domain.ValueString()),
+			)
+		}
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 		return
 	}
 
@@ -209,8 +236,16 @@ func (r *dnsRecordResource) Update(ctx context.Context, req resource.UpdateReque
 		resp.Diagnostics.AddError("Failed to update DNS record", err.Error())
 		return
 	}
+	if result.Held {
+		resp.Diagnostics.AddWarning("DNS record change held for the maintenance window", heldDetail(result))
+	}
 
-	plan.ID  = types.StringValue(strconv.Itoa(result.ID))
+	// The id stays the one from Create. The plan already holds it
+	// (UseStateForUnknown), and returning a different value fails every
+	// update with "Provider produced inconsistent result after apply".
+	if plan.ID.IsNull() || plan.ID.IsUnknown() {
+		plan.ID = types.StringValue(strconv.Itoa(result.ID))
+	}
 	plan.TTL = types.Int64Value(int64(ttl))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -222,7 +257,7 @@ func (r *dnsRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 		return
 	}
 
-	_, err := r.client.ApplyDNS(ctx, client.ApplyRequest{
+	result, err := r.client.ApplyDNS(ctx, client.ApplyRequest{
 		Domain: state.Domain.ValueString(),
 		Name:   state.Name.ValueString(),
 		Type:   strings.ToUpper(state.Type.ValueString()),
@@ -231,6 +266,10 @@ func (r *dnsRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to delete DNS record", err.Error())
+		return
+	}
+	if result.Held {
+		resp.Diagnostics.AddWarning("DNS record deletion held for the maintenance window", heldDetail(result))
 	}
 }
 
@@ -272,9 +311,7 @@ func (r *dnsRecordResource) ImportState(ctx context.Context, req resource.Import
 
 	var found *client.ZoneRecord
 	for i := range records {
-		if strings.EqualFold(records[i].RecordName, name) &&
-			strings.EqualFold(records[i].RecordType, recordType) &&
-			records[i].Value == value {
+		if recordMatches(records[i].RecordName, records[i].RecordType, records[i].Value, name, recordType, value, nil) {
 			found = &records[i]
 			break
 		}

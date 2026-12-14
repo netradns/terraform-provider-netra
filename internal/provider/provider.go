@@ -3,6 +3,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -78,9 +79,18 @@ func (p *netraProvider) Configure(ctx context.Context, req provider.ConfigureReq
 	}
 
 	c := client.New(url, token)
-	if err := c.Health(ctx); err != nil {
+	id, err := c.Health(ctx)
+	if err != nil {
 		resp.Diagnostics.AddError("Cannot connect to Netra", err.Error())
 		return
+	}
+	// Record changes (POST /api/dns/apply) need an admin token; the
+	// netra_domains data source works with any role, so this is a warning.
+	if id.Role != "admin" {
+		resp.Diagnostics.AddWarning(
+			"Netra API token is not an admin token",
+			fmt.Sprintf("The token belongs to %q with the %q role. netra_dns_record needs an admin token (Settings → API Tokens); the netra_domains data source works with any role.", id.Username, id.Role),
+		)
 	}
 
 	resp.DataSourceData = c

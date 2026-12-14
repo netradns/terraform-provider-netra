@@ -1,45 +1,41 @@
 name: CI
-
 # Runs on every pull request and every push to main: verify modules, vet,
 # build and test.
 #
 # go.sum: Go's module resolution is deterministic for a given go.mod, and
 # every module is checked against the Go checksum database (sum.golang.org,
 # GOSUMDB) when it is downloaded. If go.sum is missing (the one-time
-# bootstrap), this job generates it with `go mod tidy`, tests with it, and on
-# main commits it back. From then on go.sum exists and every run enforces it
-# (GOFLAGS=-mod=readonly: a change to go.mod without the matching go.sum
-# fails). A commit pushed with the workflow's own token does not start
-# another run, so this cannot loop.
-
+# bootstrap), the test job generates it with `go mod tidy` and tests with it,
+# and on main the gosum job generates it the same way and commits it. From
+# then on go.sum exists and every run enforces it (GOFLAGS=-mod=readonly: a
+# change to go.mod without the matching go.sum fails). A commit pushed with
+# the workflow's own token does not start another run, so this cannot loop.
+#
+# Permissions: the test job runs the code under test (including pull
+# requests) with a read-only token. Only the gosum job, which runs on pushes
+# to main after the tests pass and executes no tests, can write.
 on:
   pull_request:
   push:
     branches:
       - main
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   test:
     runs-on: ubuntu-latest
     permissions:
-      # Only used on main, by the last step, to commit a generated go.sum.
-      contents: write
+      contents: read
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Credentials are kept only for pushes to main (the go.sum commit).
-          persist-credentials: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-
+          persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
-
       - name: Resolve and verify modules
         run: |
           set -euo pipefail
@@ -51,20 +47,38 @@ jobs:
             go mod tidy
             go mod verify
           fi
-
       - name: Vet
         run: go vet ./...
-
       - name: Build
         run: go build ./...
-
       - name: Test
         run: go test ./...
 
-      - name: Commit generated go.mod / go.sum (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  gosum:
+    # Commits a generated go.mod / go.sum on main (only when it was missing
+    # or out of date). Runs no tests.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: Generate and commit go.mod / go.sum if needed
         run: |
           set -euo pipefail
+          if [ -f go.sum ]; then
+            go mod verify
+            echo "go.sum is present and verified."
+            exit 0
+          fi
+          go mod tidy
+          go mod verify
           if git diff --quiet -- go.mod && [ -z "$(git status --porcelain -- go.sum)" ]; then
             echo "go.mod and go.sum are up to date."
             exit 0

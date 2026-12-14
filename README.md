@@ -34,7 +34,7 @@ provider "netra" {
 | Argument | Type | Required | Description |
 |----------|------|----------|-------------|
 | `url` | string | Yes | Base URL of your Netra instance (e.g. `https://netra.corp.local`) |
-| `token` | string | Yes | Admin API token from Settings → API Tokens |
+| `token` | string | Yes | Admin API token from Settings → API Tokens. The provider checks it when it starts (a wrong, expired or revoked token fails at once; a token without the admin role gives a warning, since only `netra_dns_record` needs admin) |
 
 ### Environment Variables
 
@@ -85,9 +85,7 @@ In addition to all arguments above, the following attributes are exported:
 
 | Attribute | Description |
 |-----------|-------------|
-| `id` | The Netra request ID created for this record |
-| `status` | Final status after apply: `applied` or `failed` |
-| `applied_at` | Timestamp when the record was applied to DNS |
+| `id` | The Netra request ID of the change that created this record (it does not change on updates) |
 
 #### Force Replacement
 
@@ -253,7 +251,7 @@ terraform import netra_dns_record.web "corp.local/web/A/10.1.50.100"
 # CNAME
 terraform import netra_dns_record.docs "corp.local/docs/CNAME/web.corp.local"
 
-# MX (include priority in value)
+# MX (the host; add priority = ... to the resource)
 terraform import netra_dns_record.mx "corp.local/@/MX/mail.corp.local"
 
 # Zone apex TXT
@@ -266,11 +264,14 @@ terraform import netra_dns_record.spf "corp.local/@/TXT/\"v=spf1 include:_spf.go
 
 ### What Happens Outside Terraform
 
-If a record is modified or deleted outside Terraform (via the Netra UI, API, or another tool):
+On every `terraform plan` the provider looks the record up in Netra's zone snapshot (Netra's last sync of the zone). Values are compared the way DNS servers list them, so `web.corp.local` matches `web.corp.local.`, an MX `mail.corp.local` with `priority = 10` matches `10 mail.corp.local.`, an SRV `5 5060 sip.corp.local` with `priority = 10` matches `10 5 5060 sip.corp.local.`, a TXT value matches with or without quotes, and IPv6 addresses match in any notation.
 
-- `terraform plan` detects the drift and shows the difference
-- `terraform apply` recreates or updates the record to match your configuration
-- No manual intervention required — Terraform's state reconciliation handles it
+- A TTL changed outside Terraform shows as a difference, and `terraform apply` sets it back.
+- A record that is not in the snapshot stays in state, with a warning. The snapshot can lag behind (a record created a moment ago, or a change held for a maintenance window, is not in it until the next sync), and removing the record from state made the next apply create it a second time. If a record really was deleted outside Terraform, recreate it with `terraform apply -replace=netra_dns_record.<name>`.
+
+### Maintenance Windows
+
+If Netra has a maintenance window and a change is made outside it, Netra approves the change and applies it when the window opens. The provider records the resource and shows a warning with the Netra request ID; it does not report an error (an error made the next apply submit the change again).
 
 ### Destroy Behavior
 
@@ -337,7 +338,7 @@ dns:
 | `Invalid record type` | Unsupported type value | Use one of: A, AAAA, CNAME, MX, TXT, SRV, PTR, NS |
 | `Invalid record name` | Name contains invalid characters | Use alphanumeric, hyphens, underscores, dots, or `@` |
 | `A record value must be a valid IPv4 address` | Wrong format for A record | Use dotted-quad format (e.g. `10.0.0.1`) |
-| `401 Unauthorized` | Token expired, revoked, or invalid | Create a new admin token in Settings → API Tokens |
+| `the API token was not accepted by Netra` / `401 Unauthorized` | Token expired, revoked, or invalid | Create a new admin token in Settings → API Tokens |
 | `Connection refused` | Netra instance unreachable | Check NETRA_URL and network connectivity |
 | `DNS apply failed` | The DNS provider rejected the change | Check Netra UI for the error detail on the request |
 | Windows DNS password rejected | The Windows DNS server rejected the password stored in Netra (Netra releases with Windows DNS credential protection return this message) | Update the stored Windows DNS password in Netra, then re-run `terraform apply` |
@@ -347,7 +348,7 @@ The provider shows Netra's own error message and the HTTP status in the Terrafor
 
 ### Timeouts
 
-The provider uses a 30-second timeout for API calls. If Netra is under heavy load or the DNS provider is slow, applies may time out. Retry with `terraform apply` — Terraform's state tracking prevents duplicate records.
+The provider waits up to 150 seconds for Netra, longer than Netra itself allows a request (120 seconds; a Windows DNS change has a 100-second budget). It used to give up after 30 seconds, so a slow change was reported as failed while Netra still made it. If a call does time out, check the request in Netra before running `terraform apply` again.
 
 ---
 
@@ -397,11 +398,13 @@ CI (`.github/workflows/ci.yml`) enforces `go.sum` on every pull request and push
 
 ### Releasing
 
-Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. The workflow checks out the tagged commit, runs `go mod verify` and `go test ./...`, then runs GoReleaser, which builds all platforms and signs the checksums with the maintainer's GPG key. The workflow does not modify the repository or move the tag.
+Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. The workflow checks out the tagged commit, runs `go mod verify` and `go test ./...`, then runs GoReleaser, which builds all platforms (binary `terraform-provider-netra_v<version>`), publishes `terraform-registry-manifest.json` (plugin protocol 6, which the Terraform Registry needs) and signs the checksums with the maintainer's GPG key. The workflow does not modify the repository or move the tag.
+
+Repository secrets: `GPG_PRIVATE_KEY` (the armored private signing key) and, if that key has one, `PASSPHRASE`.
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.1.1
+git push origin v1.1.1
 ```
 
 ---

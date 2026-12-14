@@ -19,13 +19,20 @@ type Client struct {
 	httpClient *http.Client
 }
 
+// requestTimeout is longer than Netra itself takes to answer: a Windows DNS
+// change has a 100-second budget and Netra ends any request after 120
+// seconds. The old 30 seconds gave up while Netra was still applying the
+// change, so Terraform reported a failure for a change that then happened,
+// and the retry submitted it again.
+const requestTimeout = 150 * time.Second
+
 // New creates a new Netra API client.
 func New(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: requestTimeout,
 		},
 	}
 }
@@ -128,30 +135,57 @@ type ApplyResponse struct {
 	Status  string `json:"status"`
 	Command string `json:"command"`
 	Error   string `json:"error,omitempty"`
+	// Held is true when Netra approved the change but holds it until its
+	// maintenance window opens (HTTP 202); Error then says when.
+	Held bool `json:"held"`
 }
 
-// ApplyDNS creates or deletes a DNS record immediately via WinRM.
+// ApplyDNS creates, updates or deletes a DNS record through Netra, which
+// applies it immediately, or, outside a maintenance window, holds it and
+// applies it when the window opens (Held).
 func (c *Client) ApplyDNS(ctx context.Context, req ApplyRequest) (*ApplyResponse, error) {
 	var resp ApplyResponse
 	if _, err := c.do(ctx, http.MethodPost, "/api/dns/apply", req, &resp); err != nil {
 		return nil, err
 	}
-	// A 2xx response that still reports a failure must not be treated as success.
-	if !resp.OK && resp.Error != "" {
-		return nil, fmt.Errorf("apply failed: %s", resp.Error)
+	if resp.Held {
+		// Accepted, not failed: Netra applies it when the window opens.
+		// Treating it as an error made the next apply submit it again.
+		return &resp, nil
+	}
+	// A 2xx response that does not confirm the change is not a success.
+	if !resp.OK {
+		msg := resp.Error
+		if msg == "" {
+			msg = "Netra did not confirm the change"
+		}
+		return nil, fmt.Errorf("apply failed: %s", msg)
 	}
 	return &resp, nil
 }
 
 // ── Health ────────────────────────────────────────────────────
 
-// Health checks that the Netra API is reachable and the token is valid.
-func (c *Client) Health(ctx context.Context) error {
-	var out struct {
-		Status string `json:"status"`
+// Identity is who Netra says the API token belongs to.
+type Identity struct {
+	Authenticated bool   `json:"authenticated"`
+	Username      string `json:"username"`
+	Role          string `json:"role"`
+}
+
+// Health checks that Netra is reachable and accepts the token, and returns
+// who the token belongs to. It used to call /api/health, which needs no
+// token, so a wrong, expired or revoked token was only noticed at the first
+// change; GET /api/auth/me answers for the token that was sent.
+func (c *Client) Health(ctx context.Context) (*Identity, error) {
+	var id Identity
+	if _, err := c.do(ctx, http.MethodGet, "/api/auth/me", nil, &id); err != nil {
+		return nil, err
 	}
-	_, err := c.do(ctx, http.MethodGet, "/api/health", nil, &out)
-	return err
+	if !id.Authenticated {
+		return nil, fmt.Errorf("the API token was not accepted by Netra (wrong, expired or revoked)")
+	}
+	return &id, nil
 }
 
 // ── Zone Records ──────────────────────────────────────────────

@@ -1,7 +1,7 @@
 terraform {
   required_providers {
     netra = {
-      source  = "your-org/netra"
+      source  = "netradns/netra"
       version = "~> 1.0"
     }
   }

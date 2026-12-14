@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // newTestClient starts a test server running h and returns a client pointed at it.
@@ -29,10 +30,14 @@ func TestRequestsSendBearerToken(t *testing.T) {
 		gotAuth = r.Header.Get("Authorization")
 		gotMethod = r.Method
 		gotPath = r.URL.Path
-		writeJSON(w, http.StatusOK, `{"status":"ok"}`)
+		writeJSON(w, http.StatusOK, `{"authenticated":true,"username":"terraform","role":"admin"}`)
 	})
-	if err := c.Health(context.Background()); err != nil {
+	id, err := c.Health(context.Background())
+	if err != nil {
 		t.Fatalf("Health returned error: %v", err)
+	}
+	if id.Username != "terraform" || id.Role != "admin" {
+		t.Errorf("identity = %+v, want terraform / admin", id)
 	}
 	if gotAuth != "Bearer test-token" {
 		t.Errorf("Authorization header = %q, want %q", gotAuth, "Bearer test-token")
@@ -40,8 +45,8 @@ func TestRequestsSendBearerToken(t *testing.T) {
 	if gotMethod != http.MethodGet {
 		t.Errorf("method = %q, want GET", gotMethod)
 	}
-	if gotPath != "/api/health" {
-		t.Errorf("path = %q, want /api/health (trailing slash on base URL must be trimmed)", gotPath)
+	if gotPath != "/api/auth/me" {
+		t.Errorf("path = %q, want /api/auth/me (trailing slash on base URL must be trimmed)", gotPath)
 	}
 }
 
@@ -163,7 +168,7 @@ func TestNonJSONErrorBodyIsIncluded(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream timed out", http.StatusGatewayTimeout)
 	})
-	err := c.Health(context.Background())
+	_, err := c.Health(context.Background())
 	if err == nil {
 		t.Fatal("expected an error for a 504 response")
 	}
@@ -238,9 +243,45 @@ func TestGetDomainRecords(t *testing.T) {
 	}
 }
 
-func TestTimeoutIsConfigured(t *testing.T) {
+func TestTimeoutOutlastsNetra(t *testing.T) {
+	// Netra ends a request after 120 s; giving up earlier reports a failure
+	// for a change Netra still makes.
 	c := New("http://example.invalid", "t")
-	if c.httpClient == nil || c.httpClient.Timeout <= 0 {
-		t.Error("http client must have a non-zero timeout")
+	if c.httpClient == nil {
+		t.Fatal("http client is not set")
+	}
+	if c.httpClient.Timeout < 2*time.Minute {
+		t.Errorf("http client timeout = %v, want at least 2m", c.httpClient.Timeout)
+	}
+}
+
+func TestHealthRejectsATokenNetraDoesNotAccept(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, `{"authenticated":false}`)
+	})
+	if _, err := c.Health(context.Background()); err == nil || !strings.Contains(err.Error(), "not accepted") {
+		t.Errorf("expected a token error, got %v", err)
+	}
+}
+
+func TestApplyDNSHeldIsNotAnError(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusAccepted, `{"ok":false,"id":77,"status":"approved","held":true,"error":"Outside the maintenance window; applied when it opens"}`)
+	})
+	resp, err := c.ApplyDNS(context.Background(), ApplyRequest{Domain: "corp.local", Name: "app", Type: "A", Value: "10.0.0.5", Action: "create"})
+	if err != nil {
+		t.Fatalf("a held change must not be an error (the next apply would submit it again): %v", err)
+	}
+	if !resp.Held || resp.ID != 77 || !strings.Contains(resp.Error, "maintenance window") {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+}
+
+func TestApplyDNSUnconfirmedIsAnError(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, `{"ok":false}`)
+	})
+	if _, err := c.ApplyDNS(context.Background(), ApplyRequest{Domain: "corp.local", Action: "create"}); err == nil {
+		t.Error("a 2xx response with ok:false and no error must still be an error")
 	}
 }

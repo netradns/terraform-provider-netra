@@ -70,7 +70,9 @@ func (d *domainsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, 
 		return
 	}
 
-	var state domainsDataSourceModel
+	// An empty list, not null, when Netra has no domains, so expressions
+	// such as length(data.netra_domains.all.domains) keep working.
+	state := domainsDataSourceModel{Domains: []domainModel{}}
 	for _, dom := range domains {
 		state.Domains = append(state.Domains, domainModel{
 			ID:      types.Int64Value(int64(dom.ID)),

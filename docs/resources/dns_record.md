@@ -127,7 +127,7 @@ resource "netra_dns_record" "app" {
 
 ### Read-Only
 
-- `id` (String) — The Netra request ID created for this record.
+- `id` (String) — The Netra request ID of the change that created this record (it does not change on updates).
 
 ## Import
 
@@ -148,7 +148,7 @@ terraform import netra_dns_record.web "corp.local/web/A/10.1.50.100"
 # CNAME
 terraform import netra_dns_record.docs "corp.local/docs/CNAME/web.corp.local"
 
-# MX
+# MX (the host; add priority = ... to the resource)
 terraform import netra_dns_record.mx "corp.local/@/MX/mail.corp.local"
 
 # Zone apex TXT
@@ -157,7 +157,11 @@ terraform import netra_dns_record.spf "corp.local/@/TXT/\"v=spf1 include:_spf.go
 
 ## Drift Detection
 
-The provider queries live DNS records from Netra on every `terraform plan`. If a record was modified or deleted outside Terraform (via the Netra UI, API, or directly on the DNS provider), the plan shows the drift and proposes to recreate or update the record.
+On every `terraform plan` the provider looks the record up in Netra's zone snapshot (Netra's last sync of the zone), comparing values the way DNS servers list them (trailing dots, case, MX and SRV priority, TXT quotes, IPv6 notation). A TTL changed outside Terraform shows as a difference. A record that is not in the snapshot stays in state with a warning, because the snapshot can lag behind; recreate a record deleted outside Terraform with `terraform apply -replace=netra_dns_record.<name>`.
+
+## Maintenance Windows
+
+A change made outside Netra's maintenance window is approved and applied when the window opens. The provider records the resource and shows a warning with the Netra request ID instead of an error.
 
 ## Audit Trail
 
