@@ -31,6 +31,8 @@ type dnsRecordModel struct {
 	Value    types.String `tfsdk:"value"`
 	TTL      types.Int64  `tfsdk:"ttl"`
 	Priority types.Int64  `tfsdk:"priority"`
+	// ChangeTicket is sent with every change (create, update, delete).
+	ChangeTicket types.String `tfsdk:"change_ticket"`
 }
 
 func (r *dnsRecordResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -75,6 +77,10 @@ func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional:            true,
 				MarkdownDescription: "Priority for MX and SRV records.",
 			},
+			"change_ticket": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Change ticket reference (e.g. a ServiceNow CR or Jira key), sent with every create, update and delete. Required when Netra's Settings → Change Management requires a ticket for the domain, unless pipelines and Terraform may make standard changes.",
+			},
 		},
 	}
 }
@@ -94,6 +100,14 @@ func (r *dnsRecordResource) Configure(_ context.Context, req resource.ConfigureR
 // heldDetail explains a change Netra holds for its maintenance window.
 func heldDetail(result *client.ApplyResponse) string {
 	return fmt.Sprintf("Netra approved request %d and holds it until the maintenance window opens; it is applied then. %s", result.ID, result.Error)
+}
+
+// ticketOf returns the change_ticket attribute, or "" when it is not set.
+func ticketOf(v types.String) string {
+	if v.IsNull() || v.IsUnknown() {
+		return ""
+	}
+	return v.ValueString()
 }
 
 // priorityOf returns the priority attribute, or nil when it is not set.
@@ -124,6 +138,7 @@ func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateReque
 		Value:  plan.Value.ValueString(),
 		TTL:    ttl,
 		Action: "create",
+		ChangeTicket: ticketOf(plan.ChangeTicket),
 	}
 	if !plan.Priority.IsNull() && !plan.Priority.IsUnknown() {
 		p := int(plan.Priority.ValueInt64())
@@ -225,6 +240,7 @@ func (r *dnsRecordResource) Update(ctx context.Context, req resource.UpdateReque
 		Value:  plan.Value.ValueString(),
 		TTL:    ttl,
 		Action: "update",
+		ChangeTicket: ticketOf(plan.ChangeTicket),
 	}
 	if !plan.Priority.IsNull() && !plan.Priority.IsUnknown() {
 		p := int(plan.Priority.ValueInt64())
@@ -263,6 +279,7 @@ func (r *dnsRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 		Type:   strings.ToUpper(state.Type.ValueString()),
 		Value:  state.Value.ValueString(),
 		Action: "delete",
+		ChangeTicket: ticketOf(state.ChangeTicket),
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to delete DNS record", err.Error())
@@ -333,6 +350,7 @@ func (r *dnsRecordResource) ImportState(ctx context.Context, req resource.Import
 		Type:   types.StringValue(recordType),
 		Value:  types.StringValue(value),
 		TTL:    types.Int64Value(int64(found.TTL)),
+		ChangeTicket: types.StringNull(),
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

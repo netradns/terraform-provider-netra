@@ -124,6 +124,7 @@ resource "netra_dns_record" "app" {
 
 - `ttl` (Number) — Time-to-live in seconds. Default: `3600`. Range: 60–86400.
 - `priority` (Number) — Priority for MX and SRV records. Ignored for other types.
+- `change_ticket` (String) — Change ticket reference (e.g. a ServiceNow CR), sent with every create, update and delete. Required when Netra's Settings → Change Management requires a ticket for the domain, unless pipelines and Terraform may make standard changes.
 
 ### Read-Only
 

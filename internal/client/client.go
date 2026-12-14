@@ -126,6 +126,9 @@ type ApplyRequest struct {
 	TTL      int    `json:"ttl,omitempty"`
 	Action   string `json:"action"`
 	Priority *int   `json:"priority,omitempty"`
+	// ChangeTicket is the change reference (e.g. a ServiceNow CR) Netra
+	// requires when Settings → Change Management asks for one.
+	ChangeTicket string `json:"change_ticket,omitempty"`
 }
 
 // ApplyResponse is the response from POST /api/dns/apply.

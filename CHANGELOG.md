@@ -9,6 +9,7 @@
 - Changed: the provider checks the API token when it starts (`GET /api/auth/me`); `/api/health` needs no token, so a wrong token was only noticed at the first change. A token without the admin role gives a warning.
 - Changed: API calls wait up to 150 seconds (was 30), longer than Netra allows a request, so a slow Windows DNS change is no longer reported as failed while Netra still makes it.
 - Fixed: the `netra_domains` data source returns an empty list instead of null when Netra has no domains.
+- Added: optional `change_ticket` attribute on `netra_dns_record`, sent with every create, update and delete, for Netra installations that require a change ticket (Netra 1.3.0 requires one from Terraform too when its change-ticket policy is on, unless Terraform may make standard changes).
 - Release: the Terraform Registry manifest (plugin protocol 6) is published with each release and the binary is named `terraform-provider-netra_v<version>`, as the Registry expects; the release workflow accepts a passphrase-protected GPG key (`PASSPHRASE` secret); CI runs tests with a read-only token, and only a separate job on `main` can commit a generated go.sum.
 - Docs: removed the `status` and `applied_at` attributes from the README (they never existed), corrected the MX import example and the example's provider source (`netradns/netra`).
 - CI generates and commits go.sum automatically if it is ever missing, and the release checks that go.sum is in the tagged commit.

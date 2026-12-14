@@ -78,6 +78,7 @@ resource "netra_dns_record" "app" {
 | `value` | string | Yes | Record value. Format depends on type (IP for A, hostname for CNAME, etc.) |
 | `ttl` | number | No | Time-to-live in seconds. Default: `3600`. Range: 60–86400. |
 | `priority` | number | No | Priority for MX and SRV records. Ignored for other types. |
+| `change_ticket` | string | No | Change ticket reference (e.g. a ServiceNow CR or Jira key), sent with every create, update and delete. Required when Netra's Settings → Change Management requires a ticket for the domain (Netra answers `400` with `code: change_ticket` otherwise), unless the admin allows pipelines and Terraform to make standard changes. |
 
 #### Attribute Reference
 
@@ -336,6 +337,7 @@ dns:
 |-------|-------|-----|
 | `Domain not managed by Netra` | The `domain` value doesn't match any domain in Netra | Add the domain in Settings → Domains first |
 | `Invalid record type` | Unsupported type value | Use one of: A, AAAA, CNAME, MX, TXT, SRV, PTR, NS |
+| `Change Ticket is required for changes to <domain>. Send it as change_ticket.` | Netra requires a change ticket for this domain | Set `change_ticket` on the resource, or ask the Netra admin to allow pipeline standard changes |
 | `Invalid record name` | Name contains invalid characters | Use alphanumeric, hyphens, underscores, dots, or `@` |
 | `A record value must be a valid IPv4 address` | Wrong format for A record | Use dotted-quad format (e.g. `10.0.0.1`) |
 | `the API token was not accepted by Netra` / `401 Unauthorized` | Token expired, revoked, or invalid | Create a new admin token in Settings → API Tokens |

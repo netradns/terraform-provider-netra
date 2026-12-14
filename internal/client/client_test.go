@@ -107,6 +107,21 @@ func TestApplyDNSSendsJSONBody(t *testing.T) {
 	}
 }
 
+func TestApplyDNSSendsChangeTicket(t *testing.T) {
+	var gotBody map[string]any
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		writeJSON(w, http.StatusOK, `{"ok":true,"id":5,"status":"applied"}`)
+	})
+	_, err := c.ApplyDNS(context.Background(), ApplyRequest{Domain: "corp.local", Name: "app", Type: "A", Value: "10.0.0.5", Action: "create", ChangeTicket: "CHG0012345"})
+	if err != nil {
+		t.Fatalf("ApplyDNS returned error: %v", err)
+	}
+	if gotBody["change_ticket"] != "CHG0012345" {
+		t.Errorf("change_ticket = %v, want CHG0012345", gotBody["change_ticket"])
+	}
+}
+
 func TestApplyDNSOmitsPriorityWhenUnset(t *testing.T) {
 	var gotBody map[string]any
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +143,9 @@ func TestApplyDNSOmitsPriorityWhenUnset(t *testing.T) {
 	}
 	if _, ok := gotBody["ttl"]; ok {
 		t.Errorf("ttl should be omitted when zero, body = %v", gotBody)
+	}
+	if _, ok := gotBody["change_ticket"]; ok {
+		t.Errorf("change_ticket should be omitted when empty, body = %v", gotBody)
 	}
 }
 
