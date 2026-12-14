@@ -19,7 +19,7 @@
 - Added continuous integration. Every pull request and every push to `main` runs `go mod verify`, `go vet`, `go build` and `go test`.
 - Added unit tests for the Netra API client.
 - Clearer error messages. Terraform errors now show the message returned by Netra, such as the message shown when a Windows DNS server rejects the stored password. Responses that are not in Netra's JSON format now include a short excerpt of the response body, and an apply response that reports a failure is no longer treated as success.
-- No changes to the provider configuration or resource schema.
+- No changes to the provider configuration. The only schema change is the optional `change_ticket` attribute above.
 
 ## 1.0.1
 

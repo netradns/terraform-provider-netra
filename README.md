@@ -1,6 +1,6 @@
 # Terraform Provider for Netra
 
-Manage DNS records in [Netra](https://netradns.com) using Terraform. Changes are applied immediately via the appropriate DNS provider — no approval queue. By the time Terraform runs, the change has already been reviewed via a pull request.
+Manage DNS records in [Netra](https://netradns.com) using Terraform. Changes are applied immediately via the appropriate DNS provider — no approval queue. By the time Terraform runs, the change has already been reviewed via a pull request. Outside a Netra maintenance window, a change is approved and applied when the window opens; the provider records it with a warning.
 
 ## Requirements
 

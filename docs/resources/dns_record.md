@@ -7,7 +7,7 @@ description: |-
 
 # netra_dns_record (Resource)
 
-Manages a single DNS record in a Netra-managed zone. Changes are applied immediately via the configured DNS provider (Windows DNS, Route 53, Azure DNS, GCP Cloud DNS, or Cloudflare).
+Manages a single DNS record in a Netra-managed zone. Changes are applied immediately via the configured DNS provider (Windows DNS, Route 53, Azure DNS, GCP Cloud DNS, or Cloudflare). Outside a Netra maintenance window, a change is approved and applied when the window opens; the provider records it with a warning.
 
 Changing `domain`, `name`, or `type` forces resource replacement (the existing record is deleted and a new one is created). Changing `value`, `ttl`, or `priority` performs an in-place update.
 

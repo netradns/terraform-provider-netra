@@ -41,7 +41,7 @@ func (r *dnsRecordResource) Metadata(_ context.Context, req resource.MetadataReq
 
 func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages a DNS record in Netra. Changes are applied immediately via WinRM — no approval queue.",
+		MarkdownDescription: "Manages a DNS record in Netra. Changes are applied immediately via the configured DNS provider — no approval queue. A change outside a Netra maintenance window is applied when the window opens.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,

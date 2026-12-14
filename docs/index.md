@@ -7,7 +7,7 @@ description: |-
 
 # Netra Provider
 
-The Netra provider manages DNS records through a [Netra](https://netradns.com) instance. Changes are applied immediately via the appropriate DNS provider (Windows DNS, Route 53, Azure DNS, GCP Cloud DNS, or Cloudflare). By the time Terraform runs, the change has already been reviewed via a pull request — the PR review process serves as your approval gate.
+The Netra provider manages DNS records through a [Netra](https://netradns.com) instance. Changes are applied immediately via the appropriate DNS provider (Windows DNS, Route 53, Azure DNS, GCP Cloud DNS, or Cloudflare). By the time Terraform runs, the change has already been reviewed via a pull request — the PR review process serves as your approval gate. Outside a Netra maintenance window, a change is approved and applied when the window opens; the provider records it with a warning.
 
 ## Requirements
 
