@@ -14,5 +14,6 @@ vendor/
 .vscode/
 *.swp
 
-# Release tooling
+# Release tooling (maintainer-only; kept out of this public repository)
 release.ps1
+release.sh

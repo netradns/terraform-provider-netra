@@ -394,7 +394,7 @@ Every pull request and every push to `main` runs `go mod verify`, `go vet ./...`
 
 ### go.sum
 
-CI (`.github/workflows/ci.yml`) enforces `go.sum` on every pull request and push (`GOFLAGS=-mod=readonly`, `go mod verify`). If `go.sum` is ever missing, the CI run on `main` generates it with `go mod tidy` (every module is verified against the Go checksum database, sum.golang.org), runs vet, build and tests with it, and commits it back to `main`. Nothing has to be done by hand. Releases require `go.sum` in the tagged commit, so `release.ps1` pulls `main` before tagging.
+CI (`.github/workflows/ci.yml`) enforces `go.sum` on every pull request and push (`GOFLAGS=-mod=readonly`, `go mod verify`). If `go.sum` is ever missing, the CI run on `main` generates it with `go mod tidy` (every module is verified against the Go checksum database, sum.golang.org), runs vet, build and tests with it, and commits it back to `main`. Nothing has to be done by hand. Releases require `go.sum` in the tagged commit, so pull `main` (with the CI-generated `go.sum`) before tagging.
 
 ### Releasing
 
